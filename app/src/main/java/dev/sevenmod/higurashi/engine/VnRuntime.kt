@@ -130,6 +130,39 @@ class VnRuntime(
         releaseGates()
     }
 
+    private var lastPreloadIp = -1
+
+    /** Warm scene and sprite images used by the next few script instructions. */
+    private fun preloadAhead() {
+        val frame = stack.lastOrNull() ?: return
+        if (frame.ip == lastPreloadIp) return
+        lastPreloadIp = frame.ip
+
+        val end = minOf(frame.program.ins.size, frame.ip + PRELOAD_WINDOW)
+        val upcoming = ArrayList<String>()
+        for (index in frame.ip until end) {
+            val call = frame.program.ins[index] as? Ins.Call ?: continue
+            val name = call.name.removePrefix("Mod")
+            val argIndex = when (name) {
+                "DrawScene", "DrawBG", "ChangeScene",
+                "DrawSceneWithMask", "DrawSceneWithMaskSpecify" -> 0
+                "DrawCharacter", "DrawCharacterWithFiltering" -> 2
+                "DrawBustshot", "DrawBustshotWithFiltering",
+                "DrawSprite", "DrawSpriteWithFiltering" -> 1
+                else -> continue
+            }
+            (call.args.getOrNull(argIndex) as? Expr.Str)?.v
+                ?.takeIf(String::isNotBlank)
+                ?.let(upcoming::add)
+        }
+
+        if (upcoming.isNotEmpty()) {
+            scope.launch(Dispatchers.IO) {
+                upcoming.distinct().forEach(images::prefetch)
+            }
+        }
+    }
+
     private fun releaseGates() {
         clickGate?.complete(Unit)
         clickGate = null
