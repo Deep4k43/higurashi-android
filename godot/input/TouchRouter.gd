@@ -55,7 +55,7 @@ func _release() -> void:
 	_active = false
 	var dt := Time.get_ticks_msec() / 1000.0 - _start_time
 	var still := _accum.length() < 30.0
-	var swipe_right := _accum.x > SWIPE_PX and abs(_accum.x) > abs(_accum.y)
+	var swipe_right: bool = _accum.x > SWIPE_PX and abs(_accum.x) > abs(_accum.y)
 
 	if _ctrl_held:
 		_ctrl_held = false

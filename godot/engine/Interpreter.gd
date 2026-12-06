@@ -32,7 +32,7 @@ func program_for(name: String):
 	if abs == "": return null
 	var f := FileAccess.open(abs, FileAccess.READ)
 	if f == null: return null
-	var sp := ScriptParser.compile(f.get_as_text())
+	var sp: Variant = ScriptParser.compile(f.get_as_text())
 	if _programs.size() > 6: _programs.clear()
 	_programs[key] = sp
 	return sp
@@ -55,18 +55,18 @@ func entry_script(keywords: Array) -> String:
 
 func start(name: String) -> void:
 	_stack.clear()
-	var sp := program_for(name)
+	var sp: Variant = program_for(name)
 	if sp == null: return
 	stage.current_script = name
 	_stack.append({"name": name, "sp": sp, "ip": _entry(sp)})
 
 func _entry(sp) -> int:
 	if sp.labels.has("main"): return sp.labels["main"]
-	var vals := sp.labels.values()
+	var vals: Array = sp.labels.values()
 	return vals.min() if vals.size() > 0 else 0
 
 func jump_to_script(name: String) -> void:
-	var sp := program_for(name)
+	var sp: Variant = program_for(name)
 	if sp == null: return
 	_stack.clear(); stage.clear_visuals()
 	stage.current_script = name
@@ -253,7 +253,7 @@ func _output(speaker: String, body: String, mode: int) -> void:
 	if body == "" and speaker == "": return
 	if speaker != "": stage.set_speaker(speaker)
 	var cont := mode == 1 or mode == 2
-	var line := (stage.full_text + body) if (cont and stage.full_text != "") else body
+	var line: String = (stage.full_text + body) if (cont and stage.full_text != "") else body
 	stage.push_backlog(stage.speaker_name, body, _last_voice)
 	_last_voice = ""
 	await _type(line)
@@ -276,7 +276,7 @@ func _wait_click() -> void:
 	if _ff: await get_tree().process_frame; return
 	_waiting = true
 	if auto:
-		var sec := float(settings.get("auto_delay", 1400)) / 1000.0 + stage.full_text.length() * 0.012
+		var sec: float = float(settings.get("auto_delay", 1400)) / 1000.0 + stage.full_text.length() * 0.012
 		get_tree().create_timer(sec).timeout.connect(func():
 			if auto and _waiting: advance_requested.emit())
 	await advance_requested
@@ -287,7 +287,7 @@ func _sleep(ms: int) -> void:
 
 func _show_choices() -> void:
 	if stage.pending_choices.is_empty(): return
-	var list := stage.pending_choices.duplicate()
+	var list: Array = stage.pending_choices.duplicate()
 	stage.pending_choices.clear()
 	choices_shown.emit(list)
 	stage.show_choices(list)
@@ -304,7 +304,7 @@ func _show_choices() -> void:
 
 func _call_script(name: String) -> void:
 	if name == "": return
-	var sp := program_for(name)
+	var sp: Variant = program_for(name)
 	if sp == null: return
 	stage.current_script = name
 	if _stack.size() > 24: _stack.pop_front()

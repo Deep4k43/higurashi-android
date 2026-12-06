@@ -26,7 +26,8 @@ func _ready() -> void:
 				"ctrl": game.pc_ctrl_tap()
 				"esc": game.pc_escape()
 				"f10": game.pc_f10()
-				"auto": game.pc_auto())
+				"auto": game.pc_auto()
+			)
 		vb.add_child(b)
 	modulate.a = 0.30
 

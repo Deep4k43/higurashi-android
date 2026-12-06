@@ -432,7 +432,8 @@ func _open_pause() -> void:
 				"Load": _quick_load()
 				"Config (F10)": w.queue_free(); _open_mod_menu()
 				"Back to title": w.queue_free(); _back_to_title()
-				_: w.queue_free())
+				_: w.queue_free()
+			)
 		vb.add_child(b)
 
 func _open_mod_menu() -> void:

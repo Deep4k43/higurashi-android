@@ -90,7 +90,10 @@ func _parse() -> void:
 				if x == "(": depth += 1
 				elif x == ")": depth -= 1; if depth <= 0: break
 			labels[name.to_lower()] = ins.size()
-			if _at("{"): _block() else: _stmt()
+			if _at("{"):
+				_block()
+			else:
+				_stmt()
 			ins.append({"op": "ret"})
 		else:
 			_p += 1
@@ -138,14 +141,20 @@ func _if() -> void:
 	var cond = _expr(); _acc(")")
 	var jz := {"op": "jz", "cond": cond, "target": -1}
 	ins.append(jz)
-	if _at("{"): _block() else: _stmt()
+	if _at("{"):
+		_block()
+	else:
+		_stmt()
 	if _peek()["k"] == ID and _peek()["s"] == "else":
 		_p += 1
 		var go := {"op": "goto", "target": -1}
 		ins.append(go)
 		jz["target"] = ins.size()
 		if _peek()["k"] == ID and _peek()["s"] == "if": _if()
-		elif _at("{"): _block() else: _stmt()
+		elif _at("{"):
+			_block()
+		else:
+			_stmt()
 		go["target"] = ins.size()
 	else:
 		jz["target"] = ins.size()
@@ -157,7 +166,10 @@ func _while() -> void:
 	var cond = _expr(); _acc(")")
 	var jz := {"op": "jz", "cond": cond, "target": -1}
 	ins.append(jz)
-	if _at("{"): _block() else: _stmt()
+	if _at("{"):
+		_block()
+	else:
+		_stmt()
 	ins.append({"op": "goto", "target": start})
 	jz["target"] = ins.size()
 
