@@ -15,6 +15,10 @@ const CHAPTERS := [
 
 var _launcher: Control
 
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_RESUMED and is_inside_tree():
+		_show_launcher()
+
 func _ready() -> void:
 	_show_launcher()
 
@@ -48,10 +52,29 @@ func _build_launcher() -> Control:
 	hint.add_theme_font_size_override("font_size", 14)
 	hint.add_theme_color_override("font_color", Color("cfc4cc"))
 	if found.is_empty():
-		hint.text = "  No chapters found. Copy your PC installs so the path looks like\n  /sdcard/Higurashi/HigurashiEp01_Data/StreamingAssets, then reopen the app.\n  Run tools/extract_ui.py once per chapter for the exact PC title screen."
+		hint.text = "  No game folders added yet. Tap Add game folder and choose a *_Data folder or its StreamingAssets folder.\n  If the browser is empty, enable All files access in Android Settings for Higurashi."
 	else:
-		hint.text = "  Found %d chapter folder(s) in storage." % found.size()
+		hint.text = "  Found %d game folder(s). Choose a chapter below." % found.size()
+	if GamePaths.status_message != "":
+		hint.text += "\n  " + GamePaths.status_message
 	vb.add_child(hint)
+
+	var add_game := Button.new()
+	add_game.text = "Add game folder"
+	add_game.custom_minimum_size = Vector2(0, 54)
+	add_game.pressed.connect(_choose_game_folder)
+	vb.add_child(add_game)
+
+	var path_row := HBoxContainer.new()
+	var path_edit := LineEdit.new()
+	path_edit.placeholder_text = "Or paste a folder path, e.g. /storage/emulated/0/Higurashi"
+	path_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	path_row.add_child(path_edit)
+	var use_path := Button.new()
+	use_path.text = "Use path"
+	use_path.pressed.connect(func(): _add_game_folder(path_edit.text))
+	path_row.add_child(use_path)
+	vb.add_child(path_row)
 
 	var grid := GridContainer.new()
 	grid.columns = 2
@@ -68,6 +91,25 @@ func _build_launcher() -> Control:
 	rescan.pressed.connect(_show_launcher)
 	vb.add_child(rescan)
 	return root
+
+func _choose_game_folder() -> void:
+	if OS.get_name() == "Android":
+		OS.request_permissions()
+	var picker := FileDialog.new()
+	picker.title = "Choose a Higurashi game folder"
+	picker.file_mode = FileDialog.FILE_MODE_OPEN_DIR
+	picker.access = FileDialog.ACCESS_FILESYSTEM
+	picker.current_dir = "/storage/emulated/0"
+	picker.dir_selected.connect(func(path: String):
+		_add_game_folder(path)
+		picker.queue_free())
+	picker.canceled.connect(func(): picker.queue_free())
+	add_child(picker)
+	picker.popup_centered_ratio(0.9)
+
+func _add_game_folder(path: String) -> void:
+	GamePaths.add_game_folder(path)
+	_show_launcher()
 
 func _match_root(found: Array, ch: Dictionary):
 	for f in found:
