@@ -1,12 +1,23 @@
-*.iml
-.gradle/
-local.properties
-.idea/
+# Unity-generated project data
+unity/Assets/Scripts/Core/**
+unity/Assets/Plugins/*.dll
+unity/Library/
+unity/Temp/
+unity/Obj/
+unity/Build/
+unity/Logs/
+unity/UserSettings/
+unity/MemoryCaptures/
+
+# Unity / Android Studio build output
 build/
-captures/
-.externalNativeBuild/
-.cxx/
+**/build/
+.gradle/
 *.apk
 *.aab
-*.keystore
-*.jks
+
+# Locally extracted copyrighted UI from the user's own game files
+_AndroidUI/
+**/_AndroidUI/
+__pycache__/
+*.py[cod]
