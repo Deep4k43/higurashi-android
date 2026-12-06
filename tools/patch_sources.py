@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Patch 07th-Mod sources for Android and Unity 2019.4 compatibility."""
 import argparse
+import json
 import re
 from pathlib import Path
 
@@ -121,6 +122,12 @@ def rewrite(path: Path, source: str) -> bool:
                          "SceneManager." + new_name + "(", source)
         scene_rewritten |= updated != source
         source = updated
+    for old_name, new_value in (("loadedLevelName", "SceneManager.GetActiveScene().name"),
+                                ("loadedLevel", "SceneManager.GetActiveScene().buildIndex")):
+        updated = re.sub(r"\b(?:UnityEngine\.)?Application\s*\.\s*" + old_name + r"\b",
+                         new_value, source)
+        scene_rewritten |= updated != source
+        source = updated
     if scene_rewritten and "using UnityEngine.SceneManagement;" not in source:
         source = re.sub(r"(using UnityEngine;\s*)", r"\1using UnityEngine.SceneManagement;\n", source, count=1)
 
@@ -151,7 +158,25 @@ def main() -> None:
     root = args.source.resolve()
     if not root.is_dir():
         raise SystemExit(f"Source directory does not exist: {root}; run tools/fetch_assembly.py first")
-    changed = sum(rewrite(path, path.read_text(encoding="utf-8-sig")) for path in root.rglob("*.cs"))
+    sources = list(root.rglob("*.cs"))
+    required_ngui = {"UIButton.cs", "NGUITools.cs", "UIRoot.cs", "UILabel.cs"}
+    missing_ngui = sorted(name for name in required_ngui if not any(path.name == name for path in sources))
+    if missing_ngui:
+        raise SystemExit("Fetched 07th-Mod sources are missing required NGUI files: " + ", ".join(missing_ngui))
+
+    uses_ugui = any("using UnityEngine.UI;" in path.read_text(encoding="utf-8-sig") for path in sources)
+    if uses_ugui:
+        project = next((candidate for candidate in (root, *root.parents)
+                        if (candidate / "ProjectSettings" / "ProjectVersion.txt").is_file()), None)
+        if project is not None:
+            manifest_path = project / "Packages" / "manifest.json"
+            manifest_path.parent.mkdir(parents=True, exist_ok=True)
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8")) if manifest_path.exists() else {}
+            dependencies = manifest.setdefault("dependencies", {})
+            dependencies.setdefault("com.unity.ugui", "1.0.0")
+            manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+
+    changed = sum(rewrite(path, path.read_text(encoding="utf-8-sig")) for path in sources)
 
     legacy_movie = root / "MOD.Scripts.Core.Movie" / "TextureMovieRenderer.cs"
     if legacy_movie.is_file():

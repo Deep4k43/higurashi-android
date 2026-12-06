@@ -65,7 +65,7 @@ jobs:
           unityVersion: 2019.4.40f1
           targetPlatform: Android
           androidExportType: androidStudioProject
-          buildPath: build/unity-export
+          buildPath: build/Android
           customParameters: -nographics
 
       - name: Set up JDK
@@ -85,16 +85,16 @@ jobs:
           gradle-version: 7.6.4
 
       - name: Inject Compose launcher
-        run: bash tools/inject_launcher.sh build/unity-export
+        run: bash tools/inject_launcher.sh build/Android
 
       - name: Build and sign debug APK
-        working-directory: build/unity-export
+        working-directory: build/Android
         run: ./gradlew --no-daemon --stacktrace assembleDebug
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: higurashi-1to1-apk
-          path: build/unity-export/launcher/build/outputs/apk/debug/*.apk
+          path: build/Android/launcher/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 30
