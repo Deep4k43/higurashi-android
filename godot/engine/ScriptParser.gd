@@ -79,7 +79,7 @@ func _parse() -> void:
 	while not _done() and guard < 4000000:
 		guard += 1
 		var t = _peek()
-		var is_fn := t["k"] == ID and (t["s"] in ["void","int","bool","string"]) \
+		var is_fn: bool = t["k"] == ID and (t["s"] in ["void","int","bool","string"]) \
 			and _peek(1)["k"] == ID and _peek(2)["s"] == "("
 		if is_fn:
 			_p += 1
