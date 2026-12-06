@@ -12,6 +12,11 @@ permissions:
 
 env:
   GODOT_VERSION: 4.3
+  ANDROID_HOME: /usr/lib/android-sdk
+  JAVA_HOME: /usr/lib/jvm/java-17-openjdk-amd64
+  GODOT_ANDROID_KEYSTORE_DEBUG_PATH: /root/debug.keystore
+  GODOT_ANDROID_KEYSTORE_DEBUG_USER: androiddebugkey
+  GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD: android
 
 jobs:
   build:
@@ -32,6 +37,9 @@ jobs:
           cp -a "/root/.local/share/godot/export_templates/${GODOT_VERSION}.stable" "$HOME/.local/share/godot/export_templates/"
           cp "/root/.config/godot/editor_settings-4.3.tres" "$HOME/.config/godot/"
           test -d "$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable"
+          test -f "$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable/android_debug.apk"
+          test -f "$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable/android_release.apk"
+          test -f "$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable/android_source.zip"
           test -f /root/debug.keystore
           test -x /usr/lib/android-sdk/platform-tools/adb
           test -d /usr/lib/android-sdk/platforms
@@ -48,7 +56,7 @@ jobs:
         working-directory: godot
         run: |
           mkdir -p ../build
-          godot --headless --path . --export-debug "Android" ../build/higurashi-1to1-debug.apk
+          godot --headless --verbose --path . --export-debug "Android" ../build/higurashi-1to1-debug.apk
           ls -lh ../build
 
       - name: Verify the APK
