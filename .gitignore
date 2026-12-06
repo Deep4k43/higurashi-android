@@ -1,23 +1,6 @@
-# Unity-generated project data
-unity/Assets/Scripts/Core/**
-unity/Assets/Plugins/*.dll
-unity/Library/
-unity/Temp/
-unity/Obj/
-unity/Build/
-unity/Logs/
-unity/UserSettings/
-unity/MemoryCaptures/
-
-# Unity / Android Studio build output
+godot/.godot/
+godot/android/
 build/
-**/build/
-.gradle/
 *.apk
-*.aab
-
-# Locally extracted copyrighted UI from the user's own game files
-_AndroidUI/
-**/_AndroidUI/
-__pycache__/
-*.py[cod]
+*.tmp
+tools/__pycache__/

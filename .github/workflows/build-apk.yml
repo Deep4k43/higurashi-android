@@ -1,101 +1,74 @@
-name: Build Unity Android APK
+name: Build APK
 
 on:
   push:
-    branches: [main]
+    branches: ["**"]
+    tags: ["v*"]
   pull_request:
   workflow_dispatch:
-    inputs:
-      arc:
-        description: 07th-Mod arc branch to build
-        required: true
-        type: choice
-        options: [oni, wata, tata, hima, mea, tsumi, mina, matsuri, rei, console-arcs]
-        default: oni
 
 permissions:
-  contents: read
+  contents: write
 
-concurrency:
-  group: unity-android-${{ github.ref }}
-  cancel-in-progress: true
+env:
+  GODOT_VERSION: 4.3
 
 jobs:
   build:
-    name: Build Unity 2019.4 Android player
+    name: Godot 4.3 Android debug APK
     runs-on: ubuntu-latest
-    timeout-minutes: 90
-    env:
-      ARC: ${{ inputs.arc || vars.HIGURASHI_ARC || 'oni' }}
-      UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
-      UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
-      UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+    timeout-minutes: 45
+    container:
+      image: barichello/godot-ci:4.3
+
     steps:
-      - name: Check out project
-        uses: actions/checkout@v6
+      - name: Checkout
+        uses: actions/checkout@v4
 
-      - name: Set up Python
-        uses: actions/setup-python@v6
-        with:
-          python-version: '3.11'
-
-      - name: Require Unity credentials
-        shell: bash
+      - name: Verify Godot Android toolchain
         run: |
-          missing=()
-          [[ -n "$UNITY_LICENSE" ]] || missing+=(UNITY_LICENSE)
-          [[ -n "$UNITY_EMAIL" ]] || missing+=(UNITY_EMAIL)
-          [[ -n "$UNITY_PASSWORD" ]] || missing+=(UNITY_PASSWORD)
-          if (( ${#missing[@]} )); then
-            echo "::error::Set these repository Actions secrets before building: ${missing[*]}"
-            exit 1
+          godot --version
+          test -d "/root/.local/share/godot/export_templates/${GODOT_VERSION}.stable"
+          test -f /root/debug.keystore
+          test -x /usr/lib/android-sdk/platform-tools/adb
+          test -d /usr/lib/android-sdk/platforms
+          test -x /usr/lib/jvm/java-17-openjdk-amd64/bin/java
+
+      - name: Import project resources
+        working-directory: godot
+        run: |
+          test -f project.godot
+          test -f export_presets.cfg
+          godot --headless --editor --path . --quit
+
+      - name: Export debug APK
+        working-directory: godot
+        run: |
+          mkdir -p ../build
+          godot --headless --path . --export-debug "Android" ../build/higurashi-1to1-debug.apk
+          ls -lh ../build
+
+      - name: Verify the APK
+        run: |
+          BT=$(ls -d /usr/lib/android-sdk/build-tools/* 2>/dev/null | sort -V | tail -n 1)
+          if [ -n "$BT" ] && [ -x "$BT/apksigner" ]; then
+            "$BT/apksigner" verify --verbose build/higurashi-1to1-debug.apk || \
+              echo "apksigner reported a warning"
+          else
+            echo "apksigner not present in the image, skipping verification"
           fi
 
-      - name: Fetch and patch 07th-Mod assembly
-        run: bash ./setup_1to1_project.sh "$ARC"
-
-      - name: Build Unity Android Studio export
-        uses: game-ci/unity-builder@v6
-        env:
-          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
-          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
-          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
-        with:
-          projectPath: unity
-          unityVersion: 2019.4.40f1
-          cliVersion: v0.1.77
-          targetPlatform: Android
-          androidExportType: androidStudioProject
-          buildsPath: build/Android
-          customParameters: -nographics
-
-      - name: Set up JDK
-        uses: actions/setup-java@v6
-        with:
-          distribution: temurin
-          java-version: '17'
-
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v4
-        with:
-          packages: platform-tools platforms;android-33 build-tools;33.0.2
-
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v6
-        with:
-          gradle-version: 7.6.4
-
-      - name: Inject Compose launcher
-        run: bash tools/inject_launcher.sh build/Android
-
-      - name: Build and sign debug APK
-        working-directory: build/Android
-        run: ./gradlew --no-daemon --stacktrace assembleDebug
-
-      - name: Upload APK
+      - name: Upload the APK
         uses: actions/upload-artifact@v4
         with:
-          name: higurashi-1to1-apk
-          path: build/Android/launcher/build/outputs/apk/debug/*.apk
-          if-no-files-found: error
+          name: higurashi-1to1-debug-apk
+          path: build/higurashi-1to1-debug.apk
           retention-days: 30
+          if-no-files-found: error
+
+      - name: Publish a release for tags
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: build/higurashi-1to1-debug.apk
+          generate_release_notes: true

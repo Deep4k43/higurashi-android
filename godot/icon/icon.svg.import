@@ -1,0 +1,11 @@
+[remap]
+importer="texture"
+type="CompressedTexture2D"
+uid="uid://biconhigu001"
+path="res://.godot/imported/icon.svg-icon.ctex"
+[deps]
+source_file="res://icon/icon.svg"
+dest_files=["res://.godot/imported/icon.svg-icon.ctex"]
+[params]
+compress/mode=0
+mipmaps/generate=false

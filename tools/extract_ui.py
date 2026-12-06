@@ -1,86 +1,133 @@
 #!/usr/bin/env python3
-"""Extract UI hierarchy metadata and texture PNGs from a user-owned Unity install.
+"""Extract the real PC title screen / menu UI from your own Higurashi install.
 
-Install UnityPy with `python -m pip install UnityPy`, then pass the game data
-folder that contains level0 and resources.assets. The output stays beside the
-input and is not copied into this repository or the APK.
+Run ONCE per chapter, on PC or in Termux:
+
+    pip install UnityPy
+    python3 tools/extract_ui.py "/sdcard/Higurashi/HigurashiEp01_Data"
+
+Writes <parent>/_AndroidUI/ with every UI texture as PNG plus layout.json
+holding each element's name, size, Unity anchored position and depth. The
+APK stays empty of game data; the runtime reads this folder at startup.
+
+After it runs, open layout.json and set "action" on the title buttons to one
+of: start, load, jump, extra, config. The runtime wires taps to those.
 """
-import argparse
 import json
-import re
-from pathlib import Path
+import pathlib
+import sys
 
+try:
+    import UnityPy
+except ImportError:
+    sys.exit("pip install UnityPy first")
 
-def safe_name(value: str) -> str:
-    value = re.sub(r"[^A-Za-z0-9_.-]+", "_", value).strip("._")
-    return value[:120] or "unnamed"
+if len(sys.argv) < 2:
+    sys.exit(__doc__)
 
+data_dir = pathlib.Path(sys.argv[1]).expanduser().resolve()
+if not data_dir.is_dir():
+    sys.exit(f"not a folder: {data_dir}")
 
-def path_id(value):
-    if isinstance(value, dict):
-        return value.get("m_PathID", value.get("path_id"))
-    return None
+out = data_dir.parent / "_AndroidUI"
+out.mkdir(exist_ok=True)
 
+targets = [data_dir / "level0", data_dir / "resources.assets"]
+targets += sorted(data_dir.glob("sharedassets*.assets"))
+targets += sorted(data_dir.glob("level*"))
+targets = [t for t in targets if t.is_file()]
+if not targets:
+    sys.exit(f"no Unity data files found in {data_dir}")
 
-def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("game_data", type=Path, help="Unity *_Data folder or its resources.assets file")
-    parser.add_argument("--output", type=Path, help="Output folder (default: sibling _AndroidUI)")
-    args = parser.parse_args()
-    source = args.game_data.expanduser().resolve()
-    if not source.exists():
-        raise SystemExit(f"Input does not exist: {source}")
+UI_HINTS = ("title", "menu", "button", "btn", "logo", "window", "msg",
+            "frame", "config", "save", "load", "tips", "extra", "cursor",
+            "name", "select", "bg_menu")
+
+textures = {}   # name -> png filename
+nodes = []
+seen_png = set()
+
+def wanted(name: str) -> bool:
+    low = name.lower()
+    return any(h in low for h in UI_HINTS)
+
+for t in targets:
     try:
-        import UnityPy
-    except ImportError as exc:
-        raise SystemExit("UnityPy is required. Install it with: python -m pip install UnityPy") from exc
+        env = UnityPy.load(str(t))
+    except Exception as e:
+        print(f"  skip {t.name}: {e}")
+        continue
 
-    output = (args.output or (source.parent / "_AndroidUI")).resolve()
-    textures = output / "textures"
-    textures.mkdir(parents=True, exist_ok=True)
-    environment = UnityPy.load(str(source))
-    hierarchy = []
-    texture_count = 0
-    for index, obj in enumerate(environment.objects):
+    for obj in env.objects:
         try:
-            tree = obj.read_typetree()
-        except Exception:
-            tree = {}
-        name = str(tree.get("m_Name", "")) if isinstance(tree, dict) else ""
-        item = {"pathId": int(obj.path_id), "type": obj.type.name, "name": name}
-        if obj.type.name in {"GameObject", "RectTransform", "Transform", "Canvas", "CanvasRenderer", "MonoBehaviour"}:
-            if isinstance(tree, dict):
-                item["fields"] = {key: value for key, value in tree.items()
-                                  if key in {"m_Layer", "m_IsActive", "m_Enabled", "m_AnchorMin", "m_AnchorMax",
-                                             "m_AnchoredPosition", "m_SizeDelta", "m_Pivot", "m_LocalPosition",
-                                             "m_LocalScale", "m_RootOrder"}}
-                if obj.type.name == "GameObject":
-                    item["components"] = [path_id(entry.get("component"))
-                                          for entry in tree.get("m_Component", [])
-                                          if isinstance(entry, dict)]
-                elif obj.type.name in {"RectTransform", "Transform"}:
-                    item["gameObject"] = path_id(tree.get("m_GameObject"))
-                    item["parent"] = path_id(tree.get("m_Father"))
-                    item["children"] = [path_id(child) for child in tree.get("m_Children", [])]
-            hierarchy.append(item)
-        if obj.type.name == "Texture2D":
-            try:
-                image = obj.read().image
-                if image is not None:
-                    filename = f"{index:05d}_{safe_name(name)}_{obj.path_id}.png"
-                    image.save(textures / filename)
-                    item["png"] = f"textures/{filename}"
-                    hierarchy.append(item)
-                    texture_count += 1
-            except Exception as exc:
-                item["textureError"] = str(exc)
-                hierarchy.append(item)
+            if obj.type.name in ("Texture2D", "Sprite"):
+                d = obj.read()
+                name = getattr(d, "m_Name", "") or getattr(d, "name", "")
+                if not name or not wanted(name) or name in seen_png:
+                    continue
+                img = d.image
+                if img is None or img.width < 4 or img.height < 4:
+                    continue
+                png = f"{name}.png"
+                img.save(out / png)
+                seen_png.add(name)
+                textures[name.lower()] = png
 
-    output.mkdir(parents=True, exist_ok=True)
-    manifest = {"format": 1, "source": source.name, "objects": hierarchy}
-    (output / "ui-hierarchy.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
-    print(f"Wrote {len(hierarchy)} UI object records and {texture_count} textures to {output}")
+            elif obj.type.name == "RectTransform":
+                d = obj.read()
+                go = d.m_GameObject.read() if getattr(d, "m_GameObject", None) else None
+                if go is None:
+                    continue
+                go_name = getattr(go, "m_Name", "") or getattr(go, "name", "")
+                if not go_name or not wanted(go_name):
+                    continue
+                pos = getattr(d, "m_AnchoredPosition", None)
+                size = getattr(d, "m_SizeDelta", None)
+                scale = getattr(d, "m_LocalScale", None)
+                nodes.append({
+                    "name": go_name,
+                    "sprite": "",
+                    "x": round(float(getattr(pos, "x", 0.0)), 2),
+                    "y": round(float(getattr(pos, "y", 0.0)), 2),
+                    "w": round(float(getattr(size, "x", 0.0)), 2),
+                    "h": round(float(getattr(size, "y", 0.0)), 2),
+                    "scale": round(float(getattr(scale, "x", 1.0)), 3),
+                    "depth": 0,
+                    "action": "",
+                })
+        except Exception as e:
+            print(f"  skip {obj.type.name}: {e}")
 
+# Best-effort: attach a texture to each node by name match.
+for n in nodes:
+    low = n["name"].lower()
+    if low in textures:
+        n["sprite"] = textures[low]
+        continue
+    for tex_name, png in textures.items():
+        if tex_name in low or low in tex_name:
+            n["sprite"] = png
+            break
 
-if __name__ == "__main__":
-    main()
+# Guess actions from the element names so the fallback is usable immediately.
+ACTION_HINTS = [("start", "start"), ("new", "start"), ("load", "load"),
+                ("jump", "jump"), ("chapter", "jump"), ("tips", "extra"),
+                ("extra", "extra"), ("omake", "extra"), ("config", "config"),
+                ("option", "config"), ("setting", "config")]
+for n in nodes:
+    low = n["name"].lower()
+    for hint, action in ACTION_HINTS:
+        if hint in low:
+            n["action"] = action
+            break
+
+# Stable draw order: biggest elements first so panels sit behind buttons.
+nodes.sort(key=lambda n: -(n["w"] * n["h"]))
+for i, n in enumerate(nodes):
+    n["depth"] = i
+
+doc = {"refWidth": 1280, "refHeight": 720, "nodes": nodes}
+(out / "layout.json").write_text(json.dumps(doc, indent=1), encoding="utf-8")
+
+print(f"wrote {len(seen_png)} textures and {len(nodes)} nodes to {out}")
+print("Open layout.json and check the 'action' values on the title buttons.")
