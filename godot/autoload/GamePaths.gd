@@ -52,7 +52,7 @@ func scan_roots() -> Array:
 			var name := d.get_next()
 			if name == "": break
 			if not d.current_is_dir(): continue
-				var sa: String = b.path_join(name).path_join("StreamingAssets")
+			var sa: String = b.path_join(name).path_join("StreamingAssets")
 			if DirAccess.dir_exists_absolute(sa):
 				found.append({"label": name, "root": sa})
 			elif name.to_lower() == "streamingassets":
