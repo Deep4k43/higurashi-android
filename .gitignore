@@ -1,6 +1,6 @@
-godot/.godot/
-godot/android/
+.cache/
 build/
 *.apk
-*.tmp
+*.keystore
 tools/__pycache__/
+_Diagnostic/

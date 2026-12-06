@@ -1,0 +1,45 @@
+name: Get Unity activation file
+
+# Best-effort manual activation for a Personal licence. Run this, download the
+# .alf artifact, upload it at https://license.unity3d.com/manual to get a .ulf,
+# then paste the .ulf contents into the UNITY_LICENSE repository secret.
+#
+# Note: Personal activation can be tied to the activating identity. If the
+# produced .ulf is rejected by the build container, activate through Unity Hub
+# on a local machine instead and copy that .ulf into UNITY_LICENSE.
+
+on:
+  workflow_dispatch:
+
+jobs:
+  activation:
+    name: Create .alf
+    runs-on: ubuntu-latest
+    container:
+      image: unityci/editor:ubuntu-2019.4.40f1-android-1.0.1
+    steps:
+      - name: Create manual activation file
+        run: |
+          unity-editor \
+            -batchmode -nographics -quit \
+            -createManualActivationFile \
+            -logfile - || true
+          echo "---- looking for .alf ----"
+          find / -name "*.alf" 2>/dev/null || true
+
+      - name: Collect the .alf
+        run: |
+          mkdir -p out
+          FOUND=$(find / -name "*.alf" 2>/dev/null | head -n1 || true)
+          if [ -z "$FOUND" ]; then
+            echo "No .alf produced. See notes in this workflow file." >&2
+            exit 1
+          fi
+          cp "$FOUND" out/Unity_v2019.4.40f1.alf
+          echo "copied $FOUND"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: unity-activation-alf
+          path: out/*.alf
+          if-no-files-found: error

@@ -3,83 +3,69 @@ name: Build APK
 on:
   push:
     branches: ["**"]
-    tags: ["v*"]
-  pull_request:
   workflow_dispatch:
-
-permissions:
-  contents: write
-
-env:
-  GODOT_VERSION: 4.3
-  ANDROID_HOME: /usr/lib/android-sdk
-  JAVA_HOME: /usr/lib/jvm/java-17-openjdk-amd64
-  GODOT_ANDROID_KEYSTORE_DEBUG_PATH: /root/debug.keystore
-  GODOT_ANDROID_KEYSTORE_DEBUG_USER: androiddebugkey
-  GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD: android
 
 jobs:
   build:
-    name: Godot 4.3 Android debug APK
+    name: Unity shell Android build
     runs-on: ubuntu-latest
-    timeout-minutes: 45
-    container:
-      image: barichello/godot-ci:4.3
-
+    timeout-minutes: 90
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-      - name: Verify Godot Android toolchain
+      - name: Free disk space
         run: |
-          godot --version
-          mkdir -p "$HOME/.local/share/godot/export_templates" "$HOME/.config/godot"
-          cp -a "/root/.local/share/godot/export_templates/${GODOT_VERSION}.stable" "$HOME/.local/share/godot/export_templates/"
-          cp "/root/.config/godot/editor_settings-4.3.tres" "$HOME/.config/godot/"
-          test -d "$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable"
-          test -f "$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable/android_debug.apk"
-          test -f "$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable/android_release.apk"
-          test -f "$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable/android_source.zip"
-          test -f /root/debug.keystore
-          test -x /usr/lib/android-sdk/platform-tools/adb
-          test -d /usr/lib/android-sdk/platforms
-          test -x /usr/lib/jvm/java-17-openjdk-amd64/bin/java
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android/sdk/ndk /opt/ghc
+          df -h
 
-      - name: Import project resources
-        working-directory: godot
-        run: |
-          test -f project.godot
-          test -f export_presets.cfg
-          godot --headless --editor --path . --quit
-
-      - name: Export debug APK
-        working-directory: godot
-        run: |
-          mkdir -p ../build
-          godot --headless --verbose --path . --export-debug "Android" ../build/higurashi-1to1-debug.apk
-          ls -lh ../build
-
-      - name: Verify the APK
-        run: |
-          BT=$(ls -d /usr/lib/android-sdk/build-tools/* 2>/dev/null | sort -V | tail -n 1)
-          if [ -n "$BT" ] && [ -x "$BT/apksigner" ]; then
-            "$BT/apksigner" verify --verbose build/higurashi-1to1-debug.apk || \
-              echo "apksigner reported a warning"
-          else
-            echo "apksigner not present in the image, skipping verification"
-          fi
-
-      - name: Upload the APK
-        uses: actions/upload-artifact@v4
+      - uses: actions/cache@v4
         with:
-          name: higurashi-1to1-debug-apk
-          path: build/higurashi-1to1-debug.apk
-          retention-days: 30
+          path: unity/Library
+          key: Library-Android-${{ hashFiles('unity/Assets/**','unity/ProjectSettings/**') }}
+          restore-keys: Library-Android-
+
+      - name: Export Android Studio project
+        uses: game-ci/unity-builder@v4
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        with:
+          projectPath: unity
+          unityVersion: 2019.4.40f1
+          targetPlatform: Android
+          androidExportType: androidStudioProject
+          buildsPath: build
+          buildMethod: BuildScript.BuildAndroidProject
+          allowDirtyBuild: true
+
+      - name: Locate exported project
+        id: loc
+        run: |
+          DIR=$(find build -maxdepth 2 -name unityLibrary -type d | head -n1 | xargs dirname)
+          echo "proj=$DIR" >> "$GITHUB_OUTPUT"
+          echo "exported project at $DIR"
+
+      - name: Inject the Compose picker
+        run: bash tools/inject_launcher.sh "${{ steps.loc.outputs.proj }}"
+
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: android-actions/setup-android@v3
+
+      - name: Assemble debug APK
+        working-directory: ${{ steps.loc.outputs.proj }}
+        run: |
+          mkdir -p ~/.android
+          [ -f ~/.android/debug.keystore ] || keytool -genkeypair -v \
+            -keystore ~/.android/debug.keystore -storepass android -keypass android \
+            -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname "CN=Higurashi Debug,O=Personal,C=US"
+          chmod +x gradlew
+          ./gradlew :picker:assembleDebug --no-daemon --stacktrace
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: higurashi-1to1-apk
+          path: ${{ steps.loc.outputs.proj }}/picker/build/outputs/apk/debug/*.apk
           if-no-files-found: error
-
-      - name: Publish a release for tags
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
-        with:
-          files: build/higurashi-1to1-debug.apk
-          generate_release_notes: true
