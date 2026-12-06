@@ -1,6 +1,6 @@
-.cache/
+.gradle/
 build/
+app/build/
+local.properties
 *.apk
-*.keystore
 tools/__pycache__/
-_Diagnostic/
