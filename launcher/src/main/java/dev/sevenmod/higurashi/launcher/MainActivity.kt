@@ -46,7 +46,7 @@ class MainActivity : ComponentActivity() {
                             if (root.isNotEmpty()) {
                                 getPreferences(MODE_PRIVATE).edit().putString("streaming_assets", root).apply()
                                 val player = Class.forName("com.unity3d.player.UnityPlayerActivity")
-                                startActivity(Intent(this@MainActivity, player).putExtra("gamePath", root))
+                                startActivity(Intent(this@MainActivity, player).putExtra("gameRoot", root))
                             }
                         }) { Text("Start game") }
                     }

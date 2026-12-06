@@ -35,8 +35,9 @@ if "mavenCentral()" not in text:
 
 settings = root / "settings.gradle"
 settings_text = settings.read_text(encoding="utf-8") if settings.exists() else ""
-if not re.search(r"include\s*['\"]:launcher['\"]", settings_text):
-    settings_text += "\ninclude ':launcher'\n"
+for module in ("launcher", "unityLibrary"):
+    if not re.search(rf"['\"]:{module}['\"]", settings_text):
+        settings_text += f"\ninclude ':{module}'\n"
 settings.write_text(settings_text, encoding="utf-8")
 
 unity_gradle = root / "unityLibrary" / "build.gradle"

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Apply Android path/input shims and Unity 2019.4 Android compatibility patches."""
+"""Patch 07th-Mod sources for Android and Unity 2019.4 compatibility."""
 import argparse
 import re
 from pathlib import Path
@@ -7,31 +7,137 @@ from pathlib import Path
 ANDROID_NS = "Higurashi.Android"
 
 
+def replace_audio_www(path: Path, source: str) -> str:
+    if path.name != "AudioLayerUnity.cs" or "new WWW(" not in source:
+        return source
+    source = source.replace("using UnityEngine;", "using UnityEngine;\nusing UnityEngine.Networking;")
+    old = '''\t\t\tWWW audioLoader = new WWW("file://" + path);
+\t\t\tyield return audioLoader;
+\t\t\tloadedName = filename;
+\t\t\taudioClip = audioLoader.audioClip;'''
+    new = '''\t\t\tusing (UnityWebRequest audioLoader = UnityWebRequestMultimedia.GetAudioClip("file://" + path, type))
+\t\t\t{
+\t\t\t\tyield return audioLoader.SendWebRequest();
+\t\t\t\tloadedName = filename;
+\t\t\t\taudioClip = (audioLoader.isNetworkError || audioLoader.isHttpError)
+\t\t\t\t\t? null : DownloadHandlerAudioClip.GetContent(audioLoader);
+\t\t\t}'''
+    if old not in source:
+        raise RuntimeError(f"Could not locate legacy WWW audio loader in {path}")
+    return source.replace(old, new, 1)
+
+
+def android_movie_renderer() -> str:
+    return '''#if UNITY_ANDROID
+using Assets.Scripts.Core;
+using UnityEngine;
+using UnityEngine.Video;
+
+namespace MOD.Scripts.Core.Movie
+{
+    // Unity 2019 removed MovieTexture/WWW.movie; Android uses VideoPlayer instead.
+    public class TextureMovieRenderer : MonoBehaviour, IMovieRenderer
+    {
+        private VideoPlayer player;
+        private AudioSource audioSource;
+        private RenderTexture renderTexture;
+        private MovieInfo movieInfo;
+
+        public void Init(MovieInfo info)
+        {
+            movieInfo = info;
+            audioSource = gameObject.AddComponent<AudioSource>();
+            audioSource.volume = info.Volume;
+            renderTexture = new RenderTexture(1280, 720, 0, RenderTextureFormat.ARGB32);
+            renderTexture.Create();
+            movieInfo.Layer.MODMaterial.SetTexture("_Primary", renderTexture);
+            player = gameObject.AddComponent<VideoPlayer>();
+            player.playOnAwake = false;
+            player.source = VideoSource.Url;
+            player.url = info.PathWithExt;
+            player.renderMode = VideoRenderMode.RenderTexture;
+            player.targetTexture = renderTexture;
+            player.audioOutputMode = VideoAudioOutputMode.AudioSource;
+            player.SetTargetAudioSource(0, audioSource);
+            player.EnableAudioTrack(0, true);
+            player.isLooping = false;
+            player.loopPointReached += OnFinished;
+            player.errorReceived += OnError;
+            player.prepareCompleted += OnPrepared;
+            player.Prepare();
+            enabled = true;
+        }
+
+        private void OnPrepared(VideoPlayer source) { source.Play(); }
+        private void OnFinished(VideoPlayer source) { Finished(); }
+        private void OnError(VideoPlayer source, string message)
+        {
+            Debug.LogError("Error playing video: " + message);
+            Finished();
+        }
+
+        public void Quit()
+        {
+            if (player != null) player.Stop();
+            if (audioSource != null) audioSource.Stop();
+            enabled = false;
+        }
+
+        public void Finished()
+        {
+            Quit();
+            GameSystem.Instance.PopStateStack();
+        }
+
+        private void OnDestroy()
+        {
+            Quit();
+            if (renderTexture != null)
+            {
+                renderTexture.Release();
+                Destroy(renderTexture);
+            }
+        }
+    }
+}
+#endif
+'''
+
+
 def rewrite(path: Path, source: str) -> bool:
     original = source
+    source = replace_audio_www(path, source)
     source = re.sub(r"\b(?:UnityEngine\.)?Input\s*\.", ANDROID_NS + ".AndroidInput.", source)
     source = re.sub(r"\b(?:UnityEngine\.)?Application\s*\.\s*streamingAssetsPath\b",
                     ANDROID_NS + ".AndroidPaths.StreamingAssets", source)
     source = re.sub(r"\b(?:UnityEngine\.)?Application\s*\.\s*persistentDataPath\b",
                     ANDROID_NS + ".AndroidPaths.SaveRoot", source)
 
-    # Unity 2019.4 Android has no Windows global keyboard hook or Steam runtime.
+    # Unity 5 scene-loading calls were deprecated; use the supported SceneManager API.
+    scene_rewritten = False
+    for old_name, new_name in (("LoadLevelAsync", "LoadSceneAsync"), ("LoadLevel", "LoadScene"),
+                               ("LoadLevelAdditiveAsync", "LoadSceneAsync"), ("LoadLevelAdditive", "LoadScene")):
+        updated = re.sub(r"\b(?:UnityEngine\.)?Application\s*\.\s*" + old_name + r"\s*\(",
+                         "SceneManager." + new_name + "(", source)
+        scene_rewritten |= updated != source
+        source = updated
+    if scene_rewritten and "using UnityEngine.SceneManagement;" not in source:
+        source = re.sub(r"(using UnityEngine;\s*)", r"\1using UnityEngine.SceneManagement;\n", source, count=1)
+
     if path.name == "KeyHook.cs" and "#if UNITY_ANDROID" not in source:
         source = ("#if UNITY_ANDROID\n"
                   "namespace Assets.Scripts.Core { public class KeyHook { public KeyHook() {} public void Unhook() {} } }\n"
                   "#else\n" + source + "\n#endif\n")
     elif "using Steamworks;" in source and not source.lstrip().startswith("#if false"):
-        # The assembly does not ship a Steamworks.NET reference for Unity 2019.
         source = "#if false // Steamworks is unavailable in this Unity project\n" + source + "\n#endif\n"
 
-    # Never resolve the Windows ntdll import from the Android player.
-    if path.name == "MODSystem.cs":
-        source = source.replace(
-            '[DllImport("ntdll.dll")]\n\t\tprivate static extern string wine_get_version();',
-            '#if UNITY_STANDALONE_WIN\n\t\t[DllImport("ntdll.dll")]\n'
-            '\t\tprivate static extern string wine_get_version();\n'
-            '#else\n\t\tprivate static string wine_get_version() { return null; }\n#endif',
-        )
+    # Avoid resolving a Windows P/Invoke on Android.
+    if path.name == "MODSystem.cs" and "#if UNITY_STANDALONE_WIN" not in source:
+        source = re.sub(
+            r"(?m)^([ \t]*)\[DllImport\(\"ntdll\.dll\"\)\]\s*\n([ \t]*private static extern string wine_get_version\(\);)",
+            r'#if UNITY_STANDALONE_WIN\n\1[DllImport("ntdll.dll")]\n\2\n#else\n\1private static string wine_get_version() { return null; }\n#endif',
+            source)
+
     if source == original:
         return False
     path.write_text(source, encoding="utf-8", newline="")
@@ -47,7 +153,18 @@ def main() -> None:
         raise SystemExit(f"Source directory does not exist: {root}; run tools/fetch_assembly.py first")
     changed = sum(rewrite(path, path.read_text(encoding="utf-8-sig")) for path in root.rglob("*.cs"))
 
-    # Retain call sites while making Steam achievements no-op on Android.
+    legacy_movie = root / "MOD.Scripts.Core.Movie" / "TextureMovieRenderer.cs"
+    if legacy_movie.is_file():
+        legacy = legacy_movie.read_text(encoding="utf-8-sig")
+        if not legacy.startswith("#if !UNITY_ANDROID"):
+            legacy_movie.write_text("#if !UNITY_ANDROID\n" + legacy + "\n#endif\n", encoding="utf-8")
+            changed += 1
+        android_movie = legacy_movie.with_name("AndroidTextureMovieRenderer.cs")
+        if not android_movie.exists():
+            android_movie.write_text(android_movie_renderer(), encoding="utf-8")
+            changed += 1
+
+    # No-op Steam implementation lets Android builds omit the Steamworks binary.
     stub = root / "Assets.Scripts.Core.SteamWorks" / "SteamController.cs"
     stub.parent.mkdir(parents=True, exist_ok=True)
     stub.write_text("""using UnityEngine;

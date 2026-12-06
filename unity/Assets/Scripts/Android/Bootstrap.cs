@@ -3,7 +3,7 @@ using UnityEngine;
 namespace Higurashi.Android
 {
     /// <summary>Reads the launcher's selected data path before the game systems initialize.</summary>
-    public sealed class BootController : MonoBehaviour
+    public sealed class Bootstrap : MonoBehaviour
     {
         private void Awake()
         {
@@ -15,7 +15,7 @@ namespace Higurashi.Android
                 using (var activity = player.GetStatic<AndroidJavaObject>("currentActivity"))
                 using (var intent = activity.Call<AndroidJavaObject>("getIntent"))
                 {
-                    AndroidPaths.SetGameRoot(intent.Call<string>("getStringExtra", "gamePath"));
+                    AndroidPaths.SetGameRoot(intent.Call<string>("getStringExtra", "gameRoot"));
                 }
             }
             catch (System.Exception exception) { Debug.LogWarning("Could not read game path from launcher: " + exception.Message); }
