@@ -63,9 +63,10 @@ jobs:
         with:
           projectPath: unity
           unityVersion: 2019.4.40f1
+          cliVersion: v0.1.77
           targetPlatform: Android
           androidExportType: androidStudioProject
-          buildPath: build/Android
+          buildsPath: build/Android
           customParameters: -nographics
 
       - name: Set up JDK
