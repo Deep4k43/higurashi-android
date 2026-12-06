@@ -45,7 +45,7 @@ func find_script(name: String) -> String:
 	var n := name.to_lower().trim_suffix(".txt")
 	for k in ["update/%s.txt" % n, "scripts/%s.txt" % n, "%s.txt" % n]:
 		if _by_key.has(k): return _by_key[k]
-	var b := _by_base.get(n, null)
+	var b: Variant = _by_base.get(n, null)
 	return b["path"] if b else ""
 
 func list_scripts() -> Array:
@@ -65,7 +65,7 @@ func find_image(name: String) -> String:
 		for e in IMG:
 			var k := "%s%s.%s" % [root, n, e]
 			if _by_key.has(k): return _by_key[k]
-	var b := _by_base.get(_base(name), null)
+	var b: Variant = _by_base.get(_base(name), null)
 	return b["path"] if b else ""
 
 func find_audio(kind: String, name: String) -> String:
@@ -79,7 +79,7 @@ func find_audio(kind: String, name: String) -> String:
 		for e in SND:
 			var k := "%s%s.%s" % [root, n, e]
 			if _by_key.has(k): return _by_key[k]
-	var b := _by_base.get(_base(name), null)
+	var b: Variant = _by_base.get(_base(name), null)
 	return b["path"] if b else ""
 
 func cover_key() -> String:

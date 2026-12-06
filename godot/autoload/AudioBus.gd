@@ -11,7 +11,7 @@ func _ready() -> void:
 func play(kind: String, channel: int, name: String, volume: int, loop: bool) -> void:
 	var abs := Vfs.find_audio(kind, name)
 	if abs == "": return
-	var stream := _load(abs, loop)
+	var stream: AudioStream = _load(abs, loop)
 	if stream == null: return
 	stop(kind, channel)
 	var p := AudioStreamPlayer.new()
@@ -25,7 +25,7 @@ func play(kind: String, channel: int, name: String, volume: int, loop: bool) -> 
 	p.play()
 	_players["%s:%d" % [kind, channel]] = p
 
-func _load(abs: String, loop: bool):
+func _load(abs: String, loop: bool) -> AudioStream:
 	var ext := abs.get_extension().to_lower()
 	if ext == "ogg":
 		var s := AudioStreamOggVorbis.load_from_file(abs)

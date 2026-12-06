@@ -48,7 +48,7 @@ func _decode(abs: String) -> Image:
 	var img := Image.load_from_file(abs)
 	if img == null: return null
 	var w := img.get_width(); var h := img.get_height()
-	var longest := max(w, h)
+	var longest: int = maxi(w, h)
 	if longest > MAX_DIM:
 		var s := float(MAX_DIM) / float(longest)
 		img.resize(int(w * s), int(h * s), Image.INTERPOLATE_BILINEAR)
